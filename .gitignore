@@ -1,0 +1,8 @@
+# Ignore dataset files but keep the data folder structure
+data/*
+!data/.gitkeep
+
+# Ignore Python cache and saved models
+__pycache__/
+*.pt
+*.pth
