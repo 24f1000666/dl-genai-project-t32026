@@ -1,26 +1,29 @@
 import torch
 import torch.nn as nn
 
-class CompoundLoss(nn.Module):
-    def __init__(self, alpha=0.5, beta=0.5, smooth=1.0):
-        super().__init__()
-        self.alpha = alpha
-        self.beta = beta
+class DiceLoss(nn.Module):
+    """Calculates Soft Dice Loss for semantic segmentation overlap."""
+    def __init__(self, smooth=1.0):
+        super(DiceLoss, self).__init__()
         self.smooth = smooth
-        self.bce = nn.BCEWithLogitsLoss()
 
-    def forward(self, logits, targets):
-        loss_bce = self.bce(logits, targets)
-        probs = torch.sigmoid(logits)
-        
-        B, C = probs.shape[:2]
-        p_flat = probs.view(B, C, -1)
-        y_flat = targets.view(B, C, -1)
-        
-        intersection = (p_flat * y_flat).sum(dim=-1)
-        cardinality = p_flat.sum(dim=-1) + y_flat.sum(dim=-1)
-        
-        soft_dice = (2.0 * intersection + self.smooth) / (cardinality + self.smooth)
-        loss_dice = 1.0 - soft_dice.mean()
-        
-        return self.alpha * loss_bce + self.beta * loss_dice
+    def forward(self, preds, targets):
+        preds = preds.contiguous().view(-1)
+        targets = targets.contiguous().view(-1)
+        intersection = (preds * targets).sum()
+        dice = (2. * intersection + self.smooth) / (preds.sum() + targets.sum() + self.smooth)
+        return 1. - dice
+
+class CompoundLoss(nn.Module):
+    """Compound Loss combining Binary Cross-Entropy and Dice Loss."""
+    def __init__(self, bce_weight=0.4, dice_weight=0.6):
+        super(CompoundLoss, self).__init__()
+        self.bce = nn.BCELoss()
+        self.dice = DiceLoss()
+        self.bce_weight = bce_weight
+        self.dice_weight = dice_weight
+
+    def forward(self, preds, targets):
+        bce_loss = self.bce(preds, targets)
+        dice_loss = self.dice(preds, targets)
+        return self.bce_weight * bce_loss + self.dice_weight * dice_loss
