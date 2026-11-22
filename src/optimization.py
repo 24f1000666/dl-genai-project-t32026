@@ -1,13 +1,34 @@
+import math
 import torch
 from torch.optim import AdamW
-from torch.optim.lr_scheduler import CosineAnnealingWarmRestarts
+from torch.optim.lr_scheduler import CosineAnnealingLR
+from torch.utils.data import WeightedRandomSampler
 
-def get_optimizer_and_scheduler(model, learning_rate=1e-4, epochs=15):
-    """Configures AdamW optimizer and Cosine Annealing Learning Rate Scheduler."""
-    optimizer = AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-3)
-    scheduler = CosineAnnealingWarmRestarts(optimizer, T_0=epochs, T_mult=1, eta_min=1e-6)
+
+def get_bounded_sqrt_sampler(train_df):
+    combo_counts = train_df["combo_label"].value_counts()
+    n_clean = combo_counts.get("clean", 1)
+
+    group_weights = {}
+    for group, count in combo_counts.items():
+        weight = min(math.sqrt(n_clean / count), 5.5)
+        if "defect_a" in group or "defect_b" in group:
+            weight = min(weight * 1.20, 6.5)
+        group_weights[group] = weight
+
+    sample_weights = [group_weights[label] for label in train_df["combo_label"]]
+    return WeightedRandomSampler(
+        weights=torch.DoubleTensor(sample_weights),
+        num_samples=len(train_df),
+        replacement=True,
+    )
+
+
+def get_optimizer_and_scheduler(model, lr=4.5e-4, total_steps=480, weight_decay=1e-4):
+    optimizer = AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    scheduler = CosineAnnealingLR(optimizer, T_max=max(total_steps, 1), eta_min=1e-5)
     return optimizer, scheduler
 
+
 def get_grad_scaler():
-    """Initializes PyTorch GradScaler for Mixed Precision (AMP) Training."""
-    return torch.cuda.amp.GradScaler()
+    return torch.amp.GradScaler("cuda")
